@@ -19,6 +19,8 @@
 
 
 
+
+
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
@@ -633,7 +635,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
   // 아침 올 클리어: 공부로 표시한 아침 미션은 빼고, 나머지를 모두 했는지 봐요. (공부 미션은 주간 공부 보너스로 따로 세요)
   function amDoneAll(arr, key) {
     var kk = key || todayKey();
-    var v = onlyValid(arr), req = ITEMS.filter(function (i) { return !i.study && shownOn(i, kk); });
+    var v = onlyValid(arr), req = ITEMS.filter(function (i) { return !i.study && !i.optional && shownOn(i, kk); });
     return req.length > 0 && req.every(function (i) { return v.indexOf(i.id) > -1; });
   }
   function amOnly(arr) { return onlyValid(arr).filter(function (id) { return amIds.indexOf(id) > -1; }); }
@@ -647,7 +649,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
   function pmTotal(key) {
     return ITEMS_PM.filter(function (it) { return !it.pair && !it.optional && shownOn(it, key); }).length + (ITEMS_PM.some(function (it) { return it.pair && shownOn(it, key); }) ? 1 : 0);
   }
-  function amTotal(key) { return ITEMS.filter(function (it) { return shownOn(it, key); }).length; }
+  function amTotal(key) { return ITEMS.filter(function (it) { return !it.optional && shownOn(it, key); }).length; }
   var PM_TOTAL = ITEMS_PM.filter(function (it) { return !it.pair && !it.optional; }).length + 1;
   applyCfg();
   // ---- 공부 점수(주 단위)와 하루 올 클리어 ----
@@ -1207,7 +1209,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     var v = function (nm, key) { return tpl ? "{" + nm + "}" : String(ruleVal(key)); };
     var L = [];
     L.push("아침 미션은 차례대로 열려요. 1번을 체크하면 2번, 2번을 체크하면 3번, 3번을 체크하면 나머지가 열려요. 앞 미션을 안 했어도 그 미션의 시작 시각이 되면 열려요. (닫히는 시간은 그대로예요)");
-    L.push("아침 올 클리어 +" + v("아침올클리어", "BONUS") + "p " + (ITEMS.some(function (i) { return i.study; }) ? "· 공부 미션을 뺀 아침 미션을 모두 하면" : "· 아침 미션을 모두 하면"));
+    L.push("아침 올 클리어 +" + v("아침올클리어", "BONUS") + "p " + (ITEMS.some(function (i) { return i.study || i.optional; }) ? "· 공부·선택 미션을 뺀 아침 미션을 모두 하면" : "· 아침 미션을 모두 하면"));
     L.push("하루 올 클리어 +" + v("하루올클리어", "ALL_BONUS") + "p · 아침·저녁 미션을 모두 하면");
     if (ALL.some(function (i) { return i.study; })) L.push("공부 보너스 +" + v("공부보너스", "STUDY_BONUS") + "p · 한 주(월~일, 토·일 공부 포함) " + v("공부미션", "STUDY_NAMES") + " 항목마다 " + v("공부횟수", "STUDY_TIMES") + "번 이상 하면");
     L.push("주간 아침 보너스 +" + v("주간아침", "WEEK_BONUS") + "p · 월~금 아침 미션을 모두 하면");
@@ -1258,7 +1260,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       info.appendChild(r);
     }
     info.appendChild(el("div", "dir", "아침 미션은 차례대로 열려요. 1번을 체크하면 2번, 2번을 체크하면 3번, 3번을 체크하면 나머지가 열려요. 앞 미션을 안 했어도 그 미션의 시작 시각이 되면 열려요. (닫히는 시간은 그대로예요)"));
-    line("아침 올 클리어", "+" + BONUS + "p", ITEMS.some(function (i) { return i.study; }) ? "· 공부 미션을 뺀 아침 미션을 모두 하면" : "· 아침 미션을 모두 하면");
+    line("아침 올 클리어", "+" + BONUS + "p", ITEMS.some(function (i) { return i.study || i.optional; }) ? "· 공부·선택 미션을 뺀 아침 미션을 모두 하면" : "· 아침 미션을 모두 하면");
     line("하루 올 클리어", "+" + ALL_BONUS + "p", "· 아침·저녁 미션을 모두 하면");
     var studyNames = ALL.filter(function (i) { return i.study; }).map(function (i) { return i.text; });
     if (studyNames.length) {
@@ -1311,7 +1313,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       }
       var ov = state.kids[k.id].off[day];
       c.root.querySelector(".offmsg").textContent = ov === "공휴일" ? "오늘은 공휴일이에요" : (typeof ov === "string" && ov.length > 3 ? "오늘은 쉬는 날이에요 (" + ov.slice(3) + ")" : "오늘은 쉬는 날이에요");
-      var n = amOnly(done).length;
+      var n = amOnly(done).filter(function (id) { var it = itemOf(id); return it && !it.optional; }).length;
       var nPm = pmCount(done, day);
       Array.prototype.forEach.call(c.root.querySelectorAll(".task"), function (b) {
         b.setAttribute("aria-pressed", done.indexOf(b.dataset.id) > -1 ? "true" : "false");
@@ -1356,7 +1358,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       if (ucs.length) c.pend.appendChild(document.createTextNode(" · 미확인 " + ucs.length + "일 ›"));
       var all = amDoneAll(done, day);
       c.today.textContent = (dayCoins(k.id, day) + (state.kids[k.id].adj[day] || 0)).toLocaleString("ko-KR");
-      var reqL = ITEMS.filter(function (i) { return !i.study && shownOn(i, day); }), reqN = reqL.filter(function (i) { return done.indexOf(i.id) > -1; }).length;
+      var reqL = ITEMS.filter(function (i) { return !i.study && !i.optional && shownOn(i, day); }), reqN = reqL.filter(function (i) { return done.indexOf(i.id) > -1; }).length;
       c.fill.style.width = Math.round(reqN / Math.max(1, reqL.length) * 100) + "%";
       c.root.classList.toggle("all", all);
       c.st.textContent = all ? "보너스 +" + BONUS + "p!" : reqN + " / " + reqL.length;
@@ -2284,11 +2286,12 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
         if (it.pair) r.appendChild(el("div", "ichks", "세수·샤워는 둘 중 하나만 고르는 칸이라 이름은 고정이고 삭제할 수 없어요."));
         if (!it.pair) {
           var ck = el("div", "ichks");
-          (tab === "pm" ? [["optional", "선택 (안 해도 올 클리어)"], ["study", "공부 보너스에 포함"]] : [["study", "공부 보너스에 포함 (아침 올 클리어에서는 빠져요)"]]).forEach(function (o) {
+          var paintRef = null;
+          (tab === "pm" ? [["optional", "선택 (안 해도 올 클리어)"], ["study", "공부 보너스에 포함"]] : [["optional", "선택 (안 해도 아침 올 클리어)"], ["study", "공부 보너스에 포함 (아침 올 클리어에서는 빠져요)"]]).forEach(function (o) {
             var l = el("label", "");
             var c = el("input");
             c.type = "checkbox"; c.checked = !!it[o[0]];
-            c.addEventListener("change", function () { it[o[0]] = c.checked; });
+            c.addEventListener("change", function () { it[o[0]] = c.checked; if (paintRef) paintRef(); });
             l.appendChild(c); l.appendChild(document.createTextNode(o[1]));
             ck.appendChild(l);
           });
@@ -2298,18 +2301,23 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
           dw.appendChild(el("span", "idl", "요일"));
           var hint = el("span", "idh", "");
           var chips = [];
+          // 요일을 따로 고르지 않은 기본 상태는 평일(월~금) 전체가 켜져 있는 걸로 보여요. (공부 미션은 주말에도 보이니 월~일 전체)
+          function effDows() { return it.dows && it.dows.length ? it.dows : (it.study ? [1, 2, 3, 4, 5, 6, 0] : [1, 2, 3, 4, 5]); }
           function paintDow() {
-            chips.forEach(function (x) { x.b.setAttribute("aria-pressed", it.dows && it.dows.indexOf(x.dv) > -1 ? "true" : "false"); });
-            hint.textContent = it.dows && it.dows.length ? "고른 요일에만 보여요" : "안 고르면 평일 매일 (공부 미션은 주말에도)";
+            var e = effDows();
+            chips.forEach(function (x) { x.b.setAttribute("aria-pressed", e.indexOf(x.dv) > -1 ? "true" : "false"); });
+            hint.textContent = it.dows && it.dows.length ? "켜진 요일에만 보여요" : "기본: " + (it.study ? "매일 (공부 미션은 주말에도 보여요)" : "평일 매일") + " · 눌러서 바꿔요";
           }
+          paintRef = paintDow;
           ["월", "화", "수", "목", "금", "토", "일"].forEach(function (nmDow, ci) {
             var dv = (ci + 1) % 7, b = el("button", "", nmDow);
             b.type = "button"; b.setAttribute("aria-label", nmDow + "요일");
             b.addEventListener("click", function () {
-              var a = (it.dows || []).slice(), pos = a.indexOf(dv);
+              var a = effDows().slice(), pos = a.indexOf(dv);
               if (pos > -1) a.splice(pos, 1); else a.push(dv);
               a.sort(function (x, y) { return ((x + 6) % 7) - ((y + 6) % 7); });
-              if (a.length) it.dows = a; else delete it.dows;
+              var base = it.study ? [1, 2, 3, 4, 5, 6, 0] : [1, 2, 3, 4, 5];
+              if (a.length && a.join() !== base.join()) it.dows = a; else delete it.dows; // 기본값과 같으면 '요일 안 고름'으로 둬요
               paintDow();
             });
             chips.push({ b: b, dv: dv });
@@ -2338,7 +2346,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       for (var t in names) {
         var list = model[t];
         if (!list.length) return names[t] + " 미션이 하나는 있어야 해요";
-        if (t === "am" && list.every(function (x) { return x.study; })) return "아침 미션 중 공부가 아닌 칸이 하나는 있어야 해요 (아침 올 클리어 기준이에요)";
+        if (t === "am" && list.every(function (x) { return x.study || x.optional; })) return "아침 미션 중 공부도 선택도 아닌 칸이 하나는 있어야 해요 (아침 올 클리어 기준이에요)";
         for (var i = 0; i < list.length; i++) {
           var it = list[i], where = names[t] + " " + (i + 1) + "번째 칸: ";
           it.text = (it.text || "").trim();
