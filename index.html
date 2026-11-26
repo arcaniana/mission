@@ -21,6 +21,7 @@
 
 
 
+
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
@@ -1485,7 +1486,26 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     var box = openModal(k.name + " 확인 안 한 날");
     box.appendChild(el("div", "", "확인하지 않아도 일주일이 지나면 자동으로 확정돼요. 포인트를 더 주려면 날짜를 눌러 확인해 주세요."));
     var list = unconfirmedDays(k.id);
-    if (!list.length) box.appendChild(el("div", "msg", "확인 안 한 날이 없어요."));
+    // 일·주 단위 보너스(주간 아침·올 클리어, 공부 보너스)는 그 주가 끝나고 체크한 날이 모두 확인돼야 확정돼요. 그 전에는 '예정'으로만 보여요.
+    var wkSeen = {}, wkPend = [];
+    Object.keys(kd.days).forEach(function (d) {
+      var mon = mondayOf(d);
+      if (wkSeen[mon]) return;
+      wkSeen[mon] = true;
+      var ex = weekExtra(k.id, mon);
+      if (ex > 0 && !weekConf(k.id, mon)) wkPend.push({ mon: mon, ex: ex });
+    });
+    wkPend.sort(function (x, y) { return x.mon < y.mon ? -1 : 1; });
+    if (!list.length && !wkPend.length) box.appendChild(el("div", "msg", "확인 안 한 날이 없어요."));
+    if (!list.length && wkPend.length) box.appendChild(el("div", "", "확인할 날은 없어요. 아래 보너스가 '예정'으로 보이는 거예요."));
+    wkPend.forEach(function (w) {
+      var closed = weekClosed(w.mon);
+      var row = el("div", "setnow");
+      row.appendChild(el("b", "", dateText(w.mon) + "~" + dateText(addDaysK(w.mon, 6)) + " 주 보너스 +" + w.ex + "p"));
+      row.appendChild(el("div", "", closed ? " 체크한 날을 모두 확인하면 확정돼요." : " 이번 주가 끝나는 일요일 다음 날부터 확정돼요. (체크한 날이 모두 확인된 뒤)"));
+      row.style.cssText = "display:flex;flex-direction:column;gap:2px";
+      box.appendChild(row);
+    });
     list.forEach(function (d) {
       var row = el("div", "setnow");
       var left = el("span", "", dateText(d) + " " + DOW_KO[dow(d)] + " · 체크 " + onlyValid(kd.days[d]).length + "개 · " + dayCoins(k.id, d) + "p");
