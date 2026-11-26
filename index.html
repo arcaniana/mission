@@ -18,6 +18,7 @@
 
 
 
+
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
@@ -192,6 +193,16 @@ h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(18px, 
 .cright { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .cname, .ctotal { position: relative; top: 0.12em; } /* Jua 글꼴은 글자가 위쪽에 치우쳐 보여서 살짝 내려요 */
 .ctotal { text-align: right; }
+.idow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.idow .idl { font-weight: 700; font-size: 13px; margin-right: 2px; }
+.idow button { font: inherit; font-weight: 700; font-size: 13px; min-width: 34px; min-height: 34px; border-radius: 999px; border: 2px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; padding: 0 6px; }
+.idow button[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); }
+.idow .idh { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.pmode { margin: 18px 0 8px; padding: 10px 12px; border: 2px dashed var(--line); border-radius: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+body.parent .pmode { border-style: solid; border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.pmode button { font: inherit; font-weight: 700; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 2px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+body.parent .pmode button { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); }
+.pmode .pmn { font-size: 13px; font-weight: 700; flex: 1 1 160px; }
 .ctotal .tu[hidden] { display: none; }
 .ctotal .tu { display: block; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; margin-left: auto; opacity: 0.5; font-size: 12px; line-height: 1; margin-top: -2px; font-family: var(--font-body); font-weight: 700; }
 .card.unc .tw { opacity: 0.55; }
@@ -391,6 +402,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     <button type="button" id="syncbtn">시트 연동</button>
     <button type="button" id="pwbtn">비밀번호 설정</button>
   </div>
+  <div class="pmode" id="pmode"><span class="pmn" id="pmnote"></span><button type="button" id="pmbtn"></button></div>
   <div class="modal" id="modal" hidden></div>
 </main>
 
@@ -436,7 +448,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     { id: "ps", text: "샤워 하기", pay: 3, from: "18:00", until: "21:30", grace: 10, pair: true, note: "9시 30분까지" },
     { id: "pj", text: "♥ 개인 공부", optional: true, pay: 0, payText: "?", from: "18:00", until: "22:00" },
     // sun: 일요일에만 보이는 항목이에요. (선택 항목이라 하루 올 클리어에는 들어가지 않아요)
-    { id: "pp", text: "준비물 준비", optional: true, sun: true, pay: 1, from: "18:00", until: "22:00" },
+    { id: "pp", text: "준비물 준비", optional: true, dows: [0], pay: 1, from: "18:00", until: "22:00" },
     { id: "pb", text: "자러 가기", pay: 1, from: "18:00", until: "22:00", note: "10시까지" }
   ];
   var ALL = ITEMS.concat(ITEMS_PM);
@@ -447,6 +459,10 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
   DEF_PM.forEach(function (it) { if (STUDY_IDS.indexOf(it.id) > -1) it.study = true; if (it.pay === undefined) it.pay = PAY; delete it.note; });
   var DEFC = { BONUS: BONUS, ALL_BONUS: ALL_BONUS, WEEK_BONUS: WEEK_BONUS, WEEK_ALL_BONUS: WEEK_ALL_BONUS, STUDY_TIMES: STUDY_TIMES, STUDY_BONUS: STUDY_BONUS, WON: WON };
   var KEY = "morning-checklist-v2";
+  // 부모님 모드: 이 기기에서만 켜 두어요. 켜 두면 시간이 지나도 아이 미션을 체크할 수 있고, 비밀번호를 다시 묻지 않아요.
+  var PMKEY = "morning-parent-mode";
+  var PARENT = false;
+  try { PARENT = localStorage.getItem(PMKEY) === "1"; } catch (e) {}
   // 아이는 1명 또는 2명이에요. 처음 열 때 정하고, '편집'에서 바꿀 수 있어요. (저장된 기록은 지워지지 않아요)
   var ALLK = [{ id: "eoni", name: "어니" }, { id: "hyeoni", name: "혀니" }];
   var needSetup = false;
@@ -515,15 +531,22 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     }
     return "";
   }
+  // 미션이 그날 보이는지: 요일을 고른 미션은 고른 요일에만, 안 고른 미션은 평일 매일(공부 미션은 주말에도)
+  function shownOn(it, key) {
+    var w = dow(key);
+    if (it.dows && it.dows.length) return it.dows.indexOf(w) > -1;
+    if (w === 0 || w === 6) return !!it.study;
+    return true;
+  }
+  function itemOf(id) { for (var q = 0; q < ALL.length; q++) if (ALL[q].id === id) return ALL[q]; return null; }
   function canCheck(id, kid) {
     if (kid && pairInfo(kid, id)) return false;
     var tk = todayKey(), wd = dow(tk);
-    var isSunItem = ALL.some(function (x) { return x.id === id && x.sun; });
-    if (isSunItem && wd !== 0) return false;
-    if (wd === 6 || wd === 0) {
-      // 토·일: 아침·저녁 미션은 없고, 공부 미션만 하루 종일 열려요. (이미 달성했어도 더 할 수 있어요) 일요일에는 '일요일 전용' 항목도 열려요.
-      return !!kid && (STUDY_IDS.indexOf(id) > -1 || (wd === 0 && isSunItem));
-    }
+    var it0 = itemOf(id);
+    if (!it0 || !shownOn(it0, tk)) return false;
+    // 토·일: 보이는 미션(공부 미션과 요일을 고른 미션)은 하루 종일 열려요.
+    if (wd === 6 || wd === 0) return !!kid;
+    if (PARENT) return true; // 부모님 모드: 시간이 지나도 체크할 수 있어요
     if (isHolidayWk(tk)) return true;
     for (var i = 0; i < ALL.length; i++) {
       var it = ALL[i];
@@ -608,17 +631,23 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
   var amIds = ITEMS.map(function (i) { return i.id; });
   function onlyValid(arr) { return (arr || []).filter(function (id) { return valid.indexOf(id) > -1; }); }
   // 아침 올 클리어: 공부로 표시한 아침 미션은 빼고, 나머지를 모두 했는지 봐요. (공부 미션은 주간 공부 보너스로 따로 세요)
-  function amDoneAll(arr) {
-    var v = onlyValid(arr), req = ITEMS.filter(function (i) { return !i.study; });
+  function amDoneAll(arr, key) {
+    var kk = key || todayKey();
+    var v = onlyValid(arr), req = ITEMS.filter(function (i) { return !i.study && shownOn(i, kk); });
     return req.length > 0 && req.every(function (i) { return v.indexOf(i.id) > -1; });
   }
   function amOnly(arr) { return onlyValid(arr).filter(function (id) { return amIds.indexOf(id) > -1; }); }
   function payOf(id) { for (var i = 0; i < ALL.length; i++) if (ALL[i].id === id) return ALL[i].pay === undefined ? PAY : ALL[i].pay; return 0; }
-  function pmCount(arr) {
+  function pmCount(arr, key) {
+    var kk = key || todayKey();
     var v = onlyValid(arr), n = 0;
-    ITEMS_PM.forEach(function (it) { if (!it.pair && !it.optional && v.indexOf(it.id) > -1) n++; });
+    ITEMS_PM.forEach(function (it) { if (!it.pair && !it.optional && shownOn(it, kk) && v.indexOf(it.id) > -1) n++; });
     return n + (v.indexOf("pw") > -1 || v.indexOf("ps") > -1 ? 1 : 0);
   }
+  function pmTotal(key) {
+    return ITEMS_PM.filter(function (it) { return !it.pair && !it.optional && shownOn(it, key); }).length + (ITEMS_PM.some(function (it) { return it.pair && shownOn(it, key); }) ? 1 : 0);
+  }
+  function amTotal(key) { return ITEMS.filter(function (it) { return shownOn(it, key); }).length; }
   var PM_TOTAL = ITEMS_PM.filter(function (it) { return !it.pair && !it.optional; }).length + 1;
   applyCfg();
   // ---- 공부 점수(주 단위)와 하루 올 클리어 ----
@@ -666,19 +695,20 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     }
     return "no";
   }
-  function pmOthers(arr) {
+  function pmOthers(arr, key) {
+    var kk = key || todayKey();
     var v = onlyValid(arr);
-    return ITEMS_PM.every(function (it) { return it.pair || it.optional || it.study || v.indexOf(it.id) > -1; }) && (v.indexOf("pw") > -1 || v.indexOf("ps") > -1);
+    return ITEMS_PM.every(function (it) { return it.pair || it.optional || it.study || !shownOn(it, kk) || v.indexOf(it.id) > -1; }) && (v.indexOf("pw") > -1 || v.indexOf("ps") > -1);
   }
   // 하루 올 클리어(아침 + 저녁) 상태
   function allClearState(kid, key, arr) {
-    if (!amDoneAll(arr) || !pmOthers(arr)) return "no";
+    if (!amDoneAll(arr, key) || !pmOthers(arr, key)) return "no";
     return studyState(kid, key, arr);
   }
   function dayCoins(kid, key) {
     var arr = daysOf(kid)[key], v = onlyValid(arr), n = 0;
     v.forEach(function (id) { n += payOf(id); });
-    if (amDoneAll(arr)) n += BONUS;
+    if (amDoneAll(arr, key)) n += BONUS;
     var st = allClearState(kid, key, arr);
     if (st === "ok" || st === "pending") n += ALL_BONUS;
     return n;
@@ -698,7 +728,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     var h = (state.kids[kid].hist || {})[k];
     return h ? h.i : undefined;
   }
-  function fullDay(kid, k) { return amDoneAll(dayIds(kid, k)); }
+  function fullDay(kid, k) { return amDoneAll(dayIds(kid, k), k); }
   // 그 주 월~금(쉬는 평일 제외)을 모두 성공했는지
   // 평일에 쉰 날(공휴일 포함)이 2일 이상이면 주간 보너스는 없어요. 월~금 중 4일은 해야 받아요.
   function offDays(kid, mon) {
@@ -866,7 +896,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       var bg = el("div", "dbg");
       var nt = state.kids[kid].note && state.kids[kid].note[key], ajv = state.kids[kid].adj[key] || 0;
       if (ajv) bg.appendChild(el("span", "db", (nt ? nt + " " : "추가 포인트 ") + signed(ajv)));
-      var amFull = amDoneAll(arr), st = allClearState(kid, key, arr);
+      var amFull = amDoneAll(arr, key), st = allClearState(kid, key, arr);
       if (amFull) bg.appendChild(el("span", "db", "아침 올 클리어 +" + BONUS + "p"));
       if (st === "ok") bg.appendChild(el("span", "db", "하루 올 클리어 +" + ALL_BONUS + "p"));
       if (st === "pending") bg.appendChild(el("span", "db", "하루 올 클리어 +" + ALL_BONUS + "p (임시)"));
@@ -889,6 +919,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       l.className = "dl";
       var pairDone = false;
       list.forEach(function (it) {
+        if (!shownOn(it, key) && (it.pair ? arr.indexOf("pw") === -1 && arr.indexOf("ps") === -1 : arr.indexOf(it.id) === -1)) return; // 그날 없는 미션은 보여주지 않아요
         if (it.pair) {
           if (pairDone) return;
           pairDone = true;
@@ -907,7 +938,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
         e2.textContent = it.text;
         l.appendChild(e2);
       });
-      var total = list.filter(function (x) { return !x.pair && !x.optional; }).length + (list.some(function (x) { return x.pair; }) ? 1 : 0);
+      var total = list.filter(function (x) { return !x.pair && !x.optional && shownOn(x, key); }).length + (list.some(function (x) { return x.pair && shownOn(x, key); }) ? 1 : 0);
       g.textContent = title + " " + cnt + " / " + total;
       box.appendChild(g);
       box.appendChild(l);
@@ -1237,7 +1268,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     }
     line("주간 아침 보너스", "+" + WEEK_BONUS + "p", "· 월~금 아침 미션을 모두 하면");
     line("주간 올 클리어", "+" + WEEK_ALL_BONUS + "p", "· 월~금 하루 올 클리어를 모두 하면");
-    info.appendChild(el("div", "dir", "토·일에는 아침·저녁 미션 없이 공부 미션만 하루 종일 열려요. 일요일에는 ‘일요일에만 보여요’로 표시한 항목(준비물 준비)도 함께 열려요. 이미 보너스를 달성했어도 공부 미션은 계속 보이고, 공부하면 체크할 수 있어요. (토·일 공부도 주 공부 횟수에 들어가요.)"));
+    info.appendChild(el("div", "dir", "토·일에는 아침·저녁 미션 없이 공부 미션만 하루 종일 열려요. 미션마다 요일을 따로 고르면 그 요일에만 보여요. (주말 요일을 고르면 주말에도 열려요. 일요일 전용 ‘준비물 준비’가 그 예예요.) 이미 보너스를 달성했어도 공부 미션은 계속 보이고, 공부하면 체크할 수 있어요. (토·일 공부도 주 공부 횟수에 들어가요.)"));
     info.appendChild(el("div", "dir", "주간 보너스는 월~금 중 4일 이상 해야 받아요. (공휴일·쉬는 날 포함 하루까지만 쉴 수 있어요)"));
     info.appendChild(el("div", "dir", "점수는 체크하면 바로 올라가고, 부모님이 그날을 확인하면 확정돼요. 확인하지 않아도 일주일이 지나면 자동으로 확정돼요. 주간·공부 보너스는 그 주가 끝나고 모든 날이 확인된 뒤에 확정돼요."));
     line("정산", "1p = " + WON + "원", "· 정산할 때 원으로 바꿔요 (확정된 포인트만 정산해요)");
@@ -1266,14 +1297,12 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
         var ulx = c.root.querySelector("ul." + part);
         Array.prototype.forEach.call(ulx.querySelectorAll("ul.gi > li"), function (li) {
           var ids = Array.prototype.map.call(li.querySelectorAll(".task[data-id]"), function (b) { return b.dataset.id; });
-          var isStudy = ids.length > 0 && ids.every(function (id) { return STUDY_IDS.indexOf(id) > -1; });
-          var isSun = ids.length > 0 && ids.every(function (id) { return ALL.some(function (x) { return x.id === id && x.sun; }); });
-          li.hidden = wkDay ? !(isStudy || (wdNow === 0 && isSun)) : isSun;
+          li.hidden = !ids.some(function (id) { var it = itemOf(id); return it && shownOn(it, day); });
         });
         Array.prototype.forEach.call(ulx.querySelectorAll(".grp"), function (g) {
-          g.hidden = (wkDay || ITEMS_PM.some(function (x) { return x.sun; })) && !g.querySelector("ul.gi > li:not([hidden])");
+          g.hidden = !g.querySelector("ul.gi > li:not([hidden])");
         });
-        if (part === "am") ulx.style.display = wkDay && !ulx.querySelector(".grp:not([hidden])") ? "none" : "";
+        ulx.style.display = !ulx.querySelector(".grp:not([hidden])") ? "none" : "";
       });
       if (wkEnd) {
         var cntW = weekStudyCounts(k.id, monNow), nmW = function (id) { var t = ALL.filter(function (x) { return x.id === id; })[0]; return t ? t.text : id; };
@@ -1283,7 +1312,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       var ov = state.kids[k.id].off[day];
       c.root.querySelector(".offmsg").textContent = ov === "공휴일" ? "오늘은 공휴일이에요" : (typeof ov === "string" && ov.length > 3 ? "오늘은 쉬는 날이에요 (" + ov.slice(3) + ")" : "오늘은 쉬는 날이에요");
       var n = amOnly(done).length;
-      var nPm = pmCount(done);
+      var nPm = pmCount(done, day);
       Array.prototype.forEach.call(c.root.querySelectorAll(".task"), function (b) {
         b.setAttribute("aria-pressed", done.indexOf(b.dataset.id) > -1 ? "true" : "false");
         b.setAttribute("aria-disabled", canCheck(b.dataset.id, k.id) ? "false" : "true");
@@ -1298,14 +1327,14 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       });
       var mon = mondayOf(day);
       var as = openState(false);
-      var amsg = n + " / " + ITEMS.length;
+      var amsg = n + " / " + amTotal(day);
       c.amhead.textContent = "";
       var ab = document.createElement("b");
       ab.textContent = "아침 미션";
       c.amhead.appendChild(ab);
       c.amhead.appendChild(document.createTextNode(" · " + amsg));
       var ps = openState(true);
-      var pmsg = nPm + " / " + PM_TOTAL;
+      var pmsg = nPm + " / " + pmTotal(day);
       c.pmhead.textContent = "";
       var pb = document.createElement("b");
       pb.textContent = "저녁 미션";
@@ -1325,9 +1354,9 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       c.pend.appendChild(document.createTextNode("확정 " + cfN.toLocaleString("ko-KR") + "p"));
       if (tot !== cfN) { c.pend.appendChild(document.createTextNode(" · 확인 전 ")); c.pend.appendChild(el("b", "", signed(tot - cfN))); }
       if (ucs.length) c.pend.appendChild(document.createTextNode(" · 미확인 " + ucs.length + "일 ›"));
-      var all = amDoneAll(done);
+      var all = amDoneAll(done, day);
       c.today.textContent = (dayCoins(k.id, day) + (state.kids[k.id].adj[day] || 0)).toLocaleString("ko-KR");
-      var reqL = ITEMS.filter(function (i) { return !i.study; }), reqN = reqL.filter(function (i) { return done.indexOf(i.id) > -1; }).length;
+      var reqL = ITEMS.filter(function (i) { return !i.study && shownOn(i, day); }), reqN = reqL.filter(function (i) { return done.indexOf(i.id) > -1; }).length;
       c.fill.style.width = Math.round(reqN / Math.max(1, reqL.length) * 100) + "%";
       c.root.classList.toggle("all", all);
       c.st.textContent = all ? "보너스 +" + BONUS + "p!" : reqN + " / " + reqL.length;
@@ -1391,7 +1420,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
   // '저장하기' 같은 버튼을 누른 뒤에 비밀번호를 물어봐요. 맞으면 하던 일을 이어서 해요.
   var pwPass = false;
   function gatePw(retry) {
-    if (!state.pw || pwPass) { pwPass = false; return true; }
+    if (!state.pw || pwPass || PARENT) { pwPass = false; return true; }
     var ov = document.createElement("div");
     ov.style.cssText = "position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);padding:16px";
     var card = document.createElement("div");
@@ -1930,7 +1959,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     if (custom) {
       am = cloneList(ci.am); pm = cloneList(ci.pm);
       // 일요일 전용 '준비물 준비' 항목을 예전에 저장한 항목 목록에도 한 번만 넣어 줘요. (지우면 다시 넣지 않아요)
-      if (!c.sunAdded && !pm.some(function (i) { return i.sun; })) {
+      if (!c.sunAdded && !pm.some(function (i) { return i.sun || (i.dows && i.dows.indexOf(0) > -1); })) {
         var pbAt = pm.map(function (i) { return i.id; }).indexOf("pb");
         var add = cloneList(DEF_PM.filter(function (i) { return i.id === "pp"; }));
         if (add.length && !pm.some(function (i) { return i.id === "pp"; })) pm.splice(pbAt > -1 ? pbAt : pm.length, 0, add[0]);
@@ -1944,7 +1973,13 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
       });
     }
     am.concat(pm).forEach(function (i) { i.pay = numOr(i.pay, PAY); i.grace = numOr(i.grace, 0); });
-    pm.forEach(function (i) { if (i.sun) i.optional = true; });
+    am.concat(pm).forEach(function (i) {
+      if (i.sun) { i.dows = [0]; delete i.sun; } // 예전 '일요일에만 보여요'는 요일 선택으로 바꿔요
+      if (Array.isArray(i.dows)) {
+        i.dows = i.dows.map(Number).filter(function (x, q, a) { return x >= 0 && x <= 6 && a.indexOf(x) === q; });
+        if (!i.dows.length || i.pair) delete i.dows;
+      } else delete i.dows;
+    });
     var ttl = typeof c.title === "string" && c.title.trim() ? c.title.trim().slice(0, 24) : "매일 미션";
     try { document.querySelector("h1").textContent = ttl; document.title = ttl; } catch (e) {}
     BASE_AM = cloneList(am); BASE_PM = cloneList(pm);
@@ -2249,7 +2284,7 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
         if (it.pair) r.appendChild(el("div", "ichks", "세수·샤워는 둘 중 하나만 고르는 칸이라 이름은 고정이고 삭제할 수 없어요."));
         if (!it.pair) {
           var ck = el("div", "ichks");
-          (tab === "pm" ? [["optional", "선택 (안 해도 올 클리어)"], ["study", "공부 보너스에 포함"], ["sun", "일요일에만 보여요"]] : [["study", "공부 보너스에 포함 (아침 올 클리어에서는 빠져요)"]]).forEach(function (o) {
+          (tab === "pm" ? [["optional", "선택 (안 해도 올 클리어)"], ["study", "공부 보너스에 포함"]] : [["study", "공부 보너스에 포함 (아침 올 클리어에서는 빠져요)"]]).forEach(function (o) {
             var l = el("label", "");
             var c = el("input");
             c.type = "checkbox"; c.checked = !!it[o[0]];
@@ -2258,6 +2293,31 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
             ck.appendChild(l);
           });
           r.appendChild(ck);
+          // 요일 선택: 고른 요일에만 보여요. 아무것도 안 고르면 평일 매일(공부 미션은 주말에도)이에요.
+          var dw = el("div", "idow");
+          dw.appendChild(el("span", "idl", "요일"));
+          var hint = el("span", "idh", "");
+          var chips = [];
+          function paintDow() {
+            chips.forEach(function (x) { x.b.setAttribute("aria-pressed", it.dows && it.dows.indexOf(x.dv) > -1 ? "true" : "false"); });
+            hint.textContent = it.dows && it.dows.length ? "고른 요일에만 보여요" : "안 고르면 평일 매일 (공부 미션은 주말에도)";
+          }
+          ["월", "화", "수", "목", "금", "토", "일"].forEach(function (nmDow, ci) {
+            var dv = (ci + 1) % 7, b = el("button", "", nmDow);
+            b.type = "button"; b.setAttribute("aria-label", nmDow + "요일");
+            b.addEventListener("click", function () {
+              var a = (it.dows || []).slice(), pos = a.indexOf(dv);
+              if (pos > -1) a.splice(pos, 1); else a.push(dv);
+              a.sort(function (x, y) { return ((x + 6) % 7) - ((y + 6) % 7); });
+              if (a.length) it.dows = a; else delete it.dows;
+              paintDow();
+            });
+            chips.push({ b: b, dv: dv });
+            dw.appendChild(b);
+          });
+          dw.appendChild(hint);
+          paintDow();
+          r.appendChild(dw);
         }
         body.appendChild(r);
       });
@@ -2379,6 +2439,42 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
     (cur || n1).focus();
   }
   $("pwbtn").addEventListener("click", pwDialog);
+  // ---- 부모님 모드 ----
+  function paintParent() {
+    document.body.classList.toggle("parent", PARENT);
+    $("pmbtn").textContent = PARENT ? "부모님 모드 나가기" : "부모님 모드 로그인";
+    $("pmnote").textContent = PARENT ? "부모님 모드 중이에요. 시간이 지나도 아이 미션을 체크할 수 있어요." : "부모님 모드로 로그인하면 시간이 지나도 아이 미션을 체크할 수 있어요.";
+  }
+  function setParent(on) {
+    PARENT = on;
+    try { if (on) localStorage.setItem(PMKEY, "1"); else localStorage.removeItem(PMKEY); } catch (e) {}
+    paintParent(); render();
+  }
+  function parentLogin() {
+    var box = openModal("부모님 모드 로그인");
+    var pwI = state.pw ? field(box, "비밀번호", "password") : null;
+    if (!state.pw) box.appendChild(el("div", "", "비밀번호가 아직 없어요. 바로 들어갈 수 있어요. (비밀번호를 정해 두면 아이들이 마음대로 들어올 수 없어요)"));
+    var msg = el("div", "msg");
+    msg.setAttribute("role", "alert");
+    box.appendChild(msg);
+    var acts = el("div", "acts");
+    var go = el("button", "go", "들어가기");
+    go.type = "button";
+    function enter() {
+      if (!pwOk(pwI && pwI.value)) { msg.textContent = "비밀번호가 맞지 않아요"; return; }
+      closeModal(); setParent(true);
+    }
+    go.addEventListener("click", enter);
+    if (pwI) pwI.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); enter(); } });
+    acts.appendChild(go);
+    var no = el("button", "", "닫기");
+    no.type = "button";
+    no.addEventListener("click", closeModal);
+    acts.appendChild(no);
+    box.appendChild(acts);
+  }
+  $("pmbtn").addEventListener("click", function () { if (PARENT) setParent(false); else parentLogin(); });
+  paintParent();
   $("pwbtn").textContent = state.pw ? "비밀번호 바꾸기" : "비밀번호 설정";
 
   render();
